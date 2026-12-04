@@ -51,3 +51,9 @@ mkd/
 
 .codebuddy/
 pri/
+
+# Vision runtime artifacts & local model weights (keep MODELS.md manifest)
+vision/artifacts/
+vision/src/models/*
+!vision/src/models/MODELS.md
+vision/reference

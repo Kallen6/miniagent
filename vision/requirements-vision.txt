@@ -1,0 +1,8 @@
+# 视觉模块重型依赖（与根 requirements.txt 隔离，独立安装）
+# 安装： miniagt\Scripts\python.exe -m pip install -r vision/requirements-vision.txt
+# 兼容性实测：Python 3.12.10 + Windows，2026-12-04（见 vision/reference/2026-12-04-视觉MVP-计划.md）
+# 注意：paddlepaddle 3.3.1 的 MKLDNN 路径与 PP-OCRv6 不兼容，runtime.py 已通过
+#       enable_mkldnn=False 规避；更换版本前先跑 vision/tests/integration/bench_ocr.py 验证。
+
+paddlepaddle==3.3.1
+paddleocr==3.8.0

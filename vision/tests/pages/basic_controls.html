@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<!--
+  P1.6 视觉基准测试页：固定布局（绝对定位），坐标在 1280x720、DPR=1、无滚动时可预测。
+
+  真值表（1280x720 视口，元素为 text 类型；bbox 为 CSS px，截图 DPR=1 时即 screenshot_px）:
+  | 目标           | 文本           | bbox ≈ [x1,y1,x2,y2]   | 说明                         |
+  |----------------|----------------|------------------------|------------------------------|
+  | 登录按钮       | 登录           | [100, 200, 180, 236]   | 文本按钮，主点击目标          |
+  | 搜索按钮       | 搜索           | [100, 260, 180, 296]   | 文本按钮                     |
+  | 用户名输入框   | 请输入用户名    | [100, 320, 300, 356]   | placeholder 文本（低置信，可选真值） |
+  | 帮助链接       | 帮助中心       | [100, 380, 172, 398]   | 链接                         |
+  | 图标按钮       | （无文本）      | [100, 420, 136, 456]   | 负样本：OCR 不可见，P5 检测目标 |
+  | 低对比文本     | 低对比度提示    | [100, 480, 196, 500]   | 低对比度，OCR 召回困难样本    |
+  | 说明文本       | 本页用于视觉基准测试 | [100, 520, 268, 540] | 普通文本块                   |
+
+  注意：真值以实际渲染为准，P1.7 生成基准截图后用 CDP getBoundingClientRect 校准并回填。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>视觉基准测试页</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #ffffff; }
+  .stage { position: relative; width: 1280px; height: 720px; background: #ffffff;
+           font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+  .btn-login   { position: absolute; left: 100px; top: 200px; width: 80px; height: 36px; }
+  .btn-search  { position: absolute; left: 100px; top: 260px; width: 80px; height: 36px; }
+  .inp-user    { position: absolute; left: 100px; top: 320px; width: 200px; height: 36px;
+                 padding: 0 8px; box-sizing: border-box; }
+  .lnk-help    { position: absolute; left: 100px; top: 380px; font-size: 14px; }
+  .btn-icon    { position: absolute; left: 100px; top: 420px; width: 36px; height: 36px;
+                 border: 1px solid #333; background: #fff; cursor: pointer; }
+  .txt-dim     { position: absolute; left: 100px; top: 480px; font-size: 14px;
+                 color: #d8d8d8; background: #ffffff; }
+  .txt-note    { position: absolute; left: 100px; top: 520px; font-size: 14px; color: #222; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <button id="btn_login" class="btn-login">登录</button>
+  <button id="btn_search" class="btn-search">搜索</button>
+  <input id="inp_user" class="inp-user" type="text" placeholder="请输入用户名">
+  <a id="lnk_help" class="lnk-help" href="#help">帮助中心</a>
+  <button id="btn_icon" class="btn-icon" aria-label="设置">
+    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+      <circle cx="10" cy="10" r="3" fill="#333"/>
+      <path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.5 3.5l2 2M14.5 14.5l2 2M16.5 3.5l-2 2M5.5 14.5l-2 2"
+            stroke="#333" stroke-width="1.5" fill="none"/>
+    </svg>
+  </button>
+  <div id="txt_dim" class="txt-dim">低对比度提示</div>
+  <div id="txt_note" class="txt-note">本页用于视觉基准测试</div>
+</div>
+</body>
+</html>
