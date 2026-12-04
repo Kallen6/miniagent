@@ -1,12 +1,13 @@
 # miniagent
 
-一个不依赖 langchain 的轻量 Python Agent 框架：基于 OpenAI SDK 接入 DeepSeek，提供**可视化对话页**（实时展示思考 / 工具调用 / 结果）、**工具与工作流编排**、**可对外服务的异步任务 API**（持久化、取消、鉴权、限流）。仓库内另含独立的 `CdpTools`（CDP 网页自动化）。
+一个不依赖 langchain 的轻量 Python Agent 框架：基于 OpenAI SDK 接入 DeepSeek，提供**可视化对话页**（实时展示思考 / 工具调用 / 结果）、**工具与工作流编排**、**可对外服务的异步任务 API**（持久化、取消、鉴权、限流）。仓库内另含独立的 `CdpTools`（CDP 网页自动化）与 `vision` 视觉扩展模块（开发中）。
 
 | 目录 | 说明 |
 |---|---|
 | `agent/` | 函数调用型 Agent 主体（FastAPI 服务 + WebSocket 聊天 + `/api/v1` 异步接口） |
 | `CdpTools/` | 基于 Chrome DevTools Protocol 的网页元素拾取 + 流程编排 + 多进程执行工具 |
 | `demo/` | 零依赖演示工具与工作流，用于展示前端执行流程（见 [demo/README.md](demo/README.md)） |
+| `vision/` | 视觉行为扩展：截图 → PaddleOCR 观察/提取 → Agent 工具 → 视觉点击验证（MVP 开发中） |
 
 ## 特性
 
@@ -245,6 +246,8 @@ python demo/start_demo.py
 
 ## CdpTools
 
+仓库地址：[https://github.com/Kallen6/CdpTools](https://github.com/Kallen6/CdpTools.git)
+
 基于 CDP 做网页自动化，不写 CSS/XPath、不依赖 Selenium：用捕获器在浏览器里点选元素，存成 JSON 元素库，脚本里按「分组 + 元素名」操作元素。
 
 ```bash
@@ -262,7 +265,76 @@ tab.group("demo").element("search_input").input_text("hello")
 
 完整说明（元素库格式、API 速查、多进程规则、常见问题）见 [`CdpTools/README.md`](CdpTools/README.md)。
 
+## vision：视觉行为模块（MVP 开发中）
+
+基于截图的视觉扩展，当前已完成 **P1+P2（OCR 观察核心与基准基线）**：
+本地图片 / CDP 浏览器截图 → PaddleOCR 识别 → 结构化元素列表（`element_id` + 原图坐标 `bbox_px`）。
+Agent 工具接入与视觉点击验证（P3/P4）规划中，详见 `vision/reference/` 本地开发文档（不入库）。
+
+```
+vision/
+├── requirements-vision.txt     # 重型可选依赖：paddlepaddle 3.3.1 + paddleocr 3.8.0
+├── src/
+│   ├── schemas.py              # 数据契约：Frame / Element / Observation / ActionResult + 错误码
+│   ├── runtime.py              # VISION_* 配置、OCR 引擎懒加载单例、FrameStore（容量+TTL）
+│   ├── capture/                # 截图捕获：本地图片（PNG/JPEG 字节头解析尺寸）、CDP 截图
+│   ├── perception/             # PaddleOCR 引擎适配与观察管线（过滤：关键词/区域/数量）
+│   ├── models/                 # 本地模型缓存（不入库，清单见 models/MODELS.md）
+│   └── tools/                  # Agent 工具适配层（P3 实现）
+├── tests/                      # 离线单元测试 + 集成脚本（基准截图 / OCR 基准）
+└── artifacts/                  # 运行产物：截图、基准报告（不入库）
+```
+
+### 安装（可选，不影响核心服务）
+
+```bash
+pip install -r vision/requirements-vision.txt
+```
+
+未安装视觉依赖或未开启开关时，`python main.py` 行为与原有一致。
+
+### 主要配置（`VISION_*`）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `VISION_TOOLS_ENABLED` | `0` | 为 `1` 时启动注册视觉 Agent 工具（P3 实现） |
+| `VISION_MODEL_DIR` | `vision/src/models` | 模型缓存目录（不入库） |
+| `VISION_ARTIFACT_DIR` | `vision/artifacts` | 截图与基准报告产物目录（不入库） |
+| `VISION_OCR_VARIANT` | `mobile` | OCR 模型变体：`mobile`（默认，快）/ `medium`（慢约 4 倍） |
+| `VISION_OCR_LANG` | `ch` | OCR 语言（指定模型名时忽略） |
+| `VISION_MAX_ELEMENTS` | `80` | 单次观察返回元素上限，超出置 `truncated` |
+| `VISION_ACTIONS_ENABLED` | `0` | 视觉动作开关（P4 实现） |
+| `VISION_DRY_RUN` | `1` | 动作默认 dry-run（P4 实现） |
+
+### 测试与基准
+
+```bash
+python -m unittest discover -s vision/tests -p "test_*.py"    # 50 个离线单元测试（假 OCR，无需视觉依赖）
+python vision/tests/integration/capture_baseline.py           # CDP 生成基准截图（需 Chrome/Edge + PyChromeDevTools）
+python vision/tests/integration/bench_ocr.py --truth vision/tests/integration/baseline_truth.json
+```
+
+### 实测结论（Windows CPU，2026-12-04）
+
+- paddlepaddle 3.3.1 的 MKLDNN/PIR 推理路径存在兼容问题（`NotImplementedError`），已固定 `enable_mkldnn=False`
+- 默认 `PP-OCRv5_mobile` 检测+识别模型：1280x720 ≈2.3s、2560x1440 ≈5.3s/图，测试页 6 个真实文本（含低对比度）全部命中
+- 坐标约定：识别结果统一为原截图像素坐标 `bbox_px=[x1,y1,x2,y2]`；序列化不含 base64，截图仅以产物引用传递
+
+### 规划中（未实现）
+
+- **P3**：`vision_observe / vision_extract` 注册为 Agent 慢工具（`VISION_TOOLS_ENABLED` 控制）+ 私有工具可见性修复
+- **P4**：`vision_click` 按 `frame_id + element_id` 视觉点击、平滑鼠标轨迹、动作后截图验证
+- **P5**：自定义 YOLO UI 控件检测（不阻塞 MVP）
+
 ## 更新日志
+
+### 2026.12.04 vision 视觉模块 P1+P2：OCR 观察核心与基准基线
+
+- 新增 `vision/`：数据契约（`schemas.py`）、运行时（`runtime.py`：`VISION_*` 配置 / OCR 懒加载 / FrameStore）、截图捕获层（本地图片 + CDP）、PaddleOCR 引擎适配与观察管线（`perception/`）
+- 重型依赖隔离：`vision/requirements-vision.txt`（paddlepaddle 3.3.1 + paddleocr 3.8.0），未安装不影响核心服务与测试
+- 基准评测：`basic_controls.html` 固定布局测试页 + CDP 基准截图脚本 + OCR 基准报告（mobile 模型 1280x720 ≈2.3s，真值全命中）
+- 已知约束：MKLDNN/PIR 推理路径不兼容，固定 `enable_mkldnn=False`；默认 `PP-OCRv5_mobile` 模型（`VISION_OCR_VARIANT` 可切换）
+- 视觉离线单测 50 个通过（假 OCR），根目录 93 个回归测试不受影响
 
 ### 2026.11.24 文件 CRUD 与路径沙箱
 
