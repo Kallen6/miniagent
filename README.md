@@ -267,9 +267,9 @@ tab.group("demo").element("search_input").input_text("hello")
 
 ## vision：视觉行为模块（MVP 开发中）
 
-基于截图的视觉扩展，当前已完成 **P1+P2（OCR 观察核心与基准基线）**：
-本地图片 / CDP 浏览器截图 → PaddleOCR 识别 → 结构化元素列表（`element_id` + 原图坐标 `bbox_px`）。
-Agent 工具接入与视觉点击验证（P3/P4）规划中，详见 `vision/reference/` 本地开发文档（不入库）。
+基于截图的视觉扩展，**MVP 已闭环（P1～P4 全部完成）**：
+本地图片 / CDP 浏览器页面截图 → PaddleOCR 识别 → 结构化元素列表（`element_id` + 原图坐标 `bbox_px`）→ Agent 可调用工具（观察 / 提取 / 点击）→ 动作后截图验证。
+后续可选：自定义 YOLO UI 控件检测（P5）。详见 `vision/reference/` 本地开发文档（不入库）。
 
 ```
 vision/
@@ -279,9 +279,10 @@ vision/
 │   ├── runtime.py              # VISION_* 配置、OCR 引擎懒加载单例、FrameStore（容量+TTL）
 │   ├── capture/                # 截图捕获：本地图片（PNG/JPEG 字节头解析尺寸）、CDP 截图
 │   ├── perception/             # PaddleOCR 引擎适配与观察管线（过滤：关键词/区域/数量）
+│   ├── actions/                # 坐标换算、贝塞尔轨迹、CDP 鼠标输入、动作后验证（P4 已实现）
 │   ├── models/                 # 本地模型缓存（不入库，清单见 models/MODELS.md）
-│   └── tools/                  # Agent 工具适配层（P3 实现）
-├── tests/                      # 离线单元测试 + 集成脚本（基准截图 / OCR 基准）
+│   └── tools/                  # vision_observe / vision_extract / vision_click（P3+P4 已实现）
+├── tests/                      # 离线单元测试 + 集成脚本（基准截图 / OCR 基准 / 点击冒烟）
 └── artifacts/                  # 运行产物：截图、基准报告（不入库）
 ```
 
@@ -297,21 +298,36 @@ pip install -r vision/requirements-vision.txt
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `VISION_TOOLS_ENABLED` | `0` | 为 `1` 时启动注册视觉 Agent 工具（P3 实现） |
+| `VISION_TOOLS_ENABLED` | `0` | 为 `1` 时启动注册视觉 Agent 工具（P3 已实现） |
 | `VISION_MODEL_DIR` | `vision/src/models` | 模型缓存目录（不入库） |
 | `VISION_ARTIFACT_DIR` | `vision/artifacts` | 截图与基准报告产物目录（不入库） |
 | `VISION_OCR_VARIANT` | `mobile` | OCR 模型变体：`mobile`（默认，快）/ `medium`（慢约 4 倍） |
 | `VISION_OCR_LANG` | `ch` | OCR 语言（指定模型名时忽略） |
 | `VISION_MAX_ELEMENTS` | `80` | 单次观察返回元素上限，超出置 `truncated` |
-| `VISION_ACTIONS_ENABLED` | `0` | 视觉动作开关（P4 实现） |
-| `VISION_DRY_RUN` | `1` | 动作默认 dry-run（P4 实现） |
+| `VISION_ACTIONS_ENABLED` | `0` | 为 `1` 时允许 `vision_click` 真实执行（P4 已实现） |
+| `VISION_DRY_RUN` | `1` | 为 `1` 时强制 dry-run（只返回轨迹计划不发送事件） |
+
+### Agent 工具用法（P3 已完成）
+
+`VISION_TOOLS_ENABLED=1` 时启动 `python main.py`（或 `demo/start_demo.py`），Agent 获得 `vision_operator` 角色与两个慢工具：
+
+| 工具 | 输入 | 返回 |
+|---|---|---|
+| `vision_observe` | `image_path` 或 `page_url`（二选一）+ 可选 `contains`/`region_px`/`limit` | 元素列表（文本、`bbox_px`、置信度、`element_id`）+ 截图引用 |
+| `vision_extract` | `target`（目标文本）+ `image_path` 或 `page_url` | 匹配元素及坐标，`matched=0` 表示未找到 |
+| `vision_click` | `frame_id` + `element_id` + `dry_run`（默认 true） | 轨迹计划 / 执行结果 + 动作后验证 `passed/unknown`（`public=False`，不进对外工具表） |
+
+`vision_click` 双重安全门：`VISION_ACTIONS_ENABLED=1` 且 `VISION_DRY_RUN=0` 才发送真实事件；
+陈旧帧（页面已离开/TTL 过期）返回 `stale_frame`，越界返回滚动建议，动作后重截图验证。
+对话示例（`vision_operator` 角色）：「打开 https://example.com 并提取页面上的链接文字」「点击页面上的‘登录’按钮」。
 
 ### 测试与基准
 
 ```bash
-python -m unittest discover -s vision/tests -p "test_*.py"    # 50 个离线单元测试（假 OCR，无需视觉依赖）
+python -m unittest discover -s vision/tests -p "test_*.py"    # 88 个离线单元测试（假 OCR，无需视觉依赖）
 python vision/tests/integration/capture_baseline.py           # CDP 生成基准截图（需 Chrome/Edge + PyChromeDevTools）
 python vision/tests/integration/bench_ocr.py --truth vision/tests/integration/baseline_truth.json
+python vision/tests/integration/click_smoke.py                # 视觉点击冒烟（自动开启真实点击，4 用例）
 ```
 
 ### 实测结论（Windows CPU，2026-12-04）
@@ -322,11 +338,27 @@ python vision/tests/integration/bench_ocr.py --truth vision/tests/integration/ba
 
 ### 规划中（未实现）
 
-- **P3**：`vision_observe / vision_extract` 注册为 Agent 慢工具（`VISION_TOOLS_ENABLED` 控制）+ 私有工具可见性修复
-- **P4**：`vision_click` 按 `frame_id + element_id` 视觉点击、平滑鼠标轨迹、动作后截图验证
-- **P5**：自定义 YOLO UI 控件检测（不阻塞 MVP）
+- **P5**：自定义 YOLO UI 控件检测（定位无文字图标等非文本控件；不阻塞 MVP）
 
 ## 更新日志
+
+### 2026.12.04 vision 视觉模块 P4：视觉点击、轨迹与动作验证（MVP 闭环）
+
+- 新增 `vision/src/actions/`：`coordinates.py`（screenshot_px→CSS 换算、视口判定与滚动建议）、`trajectory.py`（分段三次贝塞尔轨迹，时长 0.25~1.2s 自适应，种子可复现）、`mouse.py`（CDP `Input.dispatchMouseEvent` 逐点移动 + 点击，dry-run 零事件）、`verifier.py`（动作后重截图，页面级/目标区域双差异率验证）
+- 新增 `vision/src/tools/interact.py`：`vision_click`（`public=False` 慢工具）；双重安全门（`VISION_ACTIONS_ENABLED=1` 且 `VISION_DRY_RUN=0` 才真实执行）；陈旧帧/越界/元素缺失结构化错误
+- `vision_operator` Prompt 升级：点击流程、stale_frame 必须重新观察、验证失败不盲目重试
+- 测试页增加点击反应（状态栏 + 背景色/输入框底色变化）供像素验证
+- 集成冒烟 `click_smoke.py`：4 用例（按钮×2/链接/输入框聚焦）全部 executed=True 且验证 passed
+- 视觉单测增至 88 个，根目录回归 95 个通过
+
+### 2026.12.04 vision 视觉模块 P3：Agent 工具接入
+
+- 新增 `vision/src/capture/cdp_capture.py`：复用 CdpTools 启动/复用 CDP 浏览器，支持 `page_url` 观察（URL 协议白名单，单标签模型，会话退出清理）
+- 新增 `vision/src/tools/`：`vision_observe` / `vision_extract` 慢工具（`VISION_TOOLS_ENABLED` 开关控制注册；输出有界，超预算自动裁剪并落盘完整结果）；`vision_operator` 角色 Prompt（先观察、按 element_id 选择、不编造坐标）
+- 启动导入链：`main.py` 与 `demo/start_demo.py` 按开关注册，依赖缺失仅告警不阻塞
+- 安全修复：`/api/v1` 任务执行改用 `get_tools(include_private=False)`，私有/动作工具不再对外暴露（含回归测试）
+- 配置模板：`agent/.env.example` 新增 `VISION_*` 键名
+- 视觉单测增至 61 个，根目录回归 95 个通过
 
 ### 2026.12.04 vision 视觉模块 P1+P2：OCR 观察核心与基准基线
 

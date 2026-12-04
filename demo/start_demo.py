@@ -20,4 +20,11 @@ if __name__ == "__main__":
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
+    # 视觉工具按开关注册（VISION_TOOLS_ENABLED=1 时生效；依赖缺失仅告警，不阻塞启动）
+    try:
+        from vision.src.tools import register_vision_tools
+
+        register_vision_tools()
+    except ImportError as exc:
+        logging.getLogger("miniagent").warning("视觉模块不可用，跳过注册: %s", exc)
     uvicorn.run("agent.web.app:app", host="127.0.0.1", port=8008, ws="websockets-sansio")

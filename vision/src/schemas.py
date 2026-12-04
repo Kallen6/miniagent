@@ -22,6 +22,7 @@ ERR_AMBIGUOUS_TARGET = "ambiguous_target"
 ERR_OUT_OF_BOUNDS = "out_of_bounds"
 ERR_ACTION_DISABLED = "action_disabled"
 ERR_OCR_FAILED = "ocr_failed"
+ERR_INTERNAL = "internal_error"
 
 # ---- 动作验证状态 ----
 VERIFICATION_PASSED = "passed"
@@ -111,6 +112,7 @@ class Observation:
     total: int              # 过滤前的元素总数
     truncated: bool = False
     coordinate_space: str = "screenshot_px"
+    page_url: str = ""      # 页面来源（本地图片为空）；P4 点击回溯页面用
 
     def to_dict(self) -> dict:
         return {
@@ -123,6 +125,7 @@ class Observation:
             "returned": len(self.elements),
             "total": self.total,
             "truncated": self.truncated,
+            "page_url": self.page_url,
         }
 
 

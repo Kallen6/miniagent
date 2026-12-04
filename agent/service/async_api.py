@@ -63,7 +63,9 @@ async def _execute(task_id: str, payload: ChatRequest, cancel_event: threading.E
                 raise AgentCancelled("任务在排队等待时被取消")
             client = create_llm()
             messages = [system_msg(role=payload.role), user_msg(payload.message)]
-            tools = get_tools()
+            # 对外服务排除私有工具（public=False），与 build_tools 注释约定一致；
+            # 视觉动作类工具（vision_click，P4）依赖此过滤不对外暴露
+            tools = get_tools(include_private=False)
             if _intent_routing_enabled():
                 # 意图路由（引导而非强制）：命中工作流时缩小工具集，引导 LLM 编排该工作流
                 workflow = route_to_workflow(payload.message, client)

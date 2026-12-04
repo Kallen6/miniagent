@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from ..capture import local_image
+from ..capture import cdp_capture, local_image
 from ..capture.base import CaptureError
 from ..runtime import FRAME_STORE, VisionConfig, get_config
 from ..schemas import Element, Observation
@@ -63,20 +63,27 @@ def observe(
     *,
     frame=None,
     image_path: str | None = None,
+    page_url: str | None = None,
     contains: str | None = None,
     region_px: list | None = None,
     limit: int | None = None,
     config: VisionConfig | None = None,
 ) -> Observation:
-    """完整观察：捕获（可选）→ OCR → 过滤 → 产物与登记 → Observation。
+    """完整观察：捕获（本地图片 / CDP 页面 / 现成 Frame）→ OCR → 过滤 → 产物与登记。
 
-    limit 缺省取 config.max_elements；超过上限截断并置 truncated=True。
+    输入优先级：frame > page_url > image_path；limit 缺省取 config.max_elements，
+    超过上限截断并置 truncated=True。
     """
     cfg = config or get_config()
     if frame is None:
-        if not image_path:
-            raise CaptureError("需要 frame 或 image_path 之一")
-        frame = local_image.capture_local_image(image_path, cfg)
+        if page_url:
+            frame = cdp_capture.capture_cdp_page(
+                page_url, port=cfg.cdp_port, headless=cfg.cdp_headless,
+            )
+        elif image_path:
+            frame = local_image.capture_local_image(image_path, cfg)
+        else:
+            raise CaptureError("需要 frame / image_path / page_url 之一")
 
     raw = ocr_engine.recognize(frame, cfg)
     total = len(raw)
@@ -99,6 +106,7 @@ def observe(
         elements=selected,
         total=total,
         truncated=truncated,
+        page_url=frame.page_url,
     )
     logger.info(
         "observe frame=%s total=%d returned=%d truncated=%s",

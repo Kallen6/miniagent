@@ -139,6 +139,59 @@ class ToolVisibilityTest(unittest.TestCase):
             build_tools._TOOL_REGISTRY.pop("_private_helper", None)
             build_tools._TOOL_META.pop("_private_helper", None)
 
+    def test_async_api_excludes_private_tools(self):
+        """P3.5：/api/v1 任务执行必须使用 get_tools(include_private=False)。"""
+        import inspect
+
+        from agent.service import async_api
+
+        source = inspect.getsource(async_api._execute)
+        self.assertIn("get_tools(include_private=False)", source)
+
+    def test_async_api_run_uses_filtered_tools(self):
+        """端到端行为验证：_execute 实际传给 run_agent 的工具表不含私有工具。"""
+        import asyncio
+
+        from agent.agent_tools import build_tools
+        from agent.service import async_api
+
+        saved = (
+            list(build_tools._TOOL_SCHEMAS),
+            dict(build_tools._TOOL_REGISTRY),
+            dict(build_tools._TOOL_META),
+        )
+
+        @build_tools.tool(description="内部探针", public=False)
+        def _private_probe() -> str:
+            return "secret"
+
+        captured: dict = {}
+
+        def fake_run_agent(client, messages, tools, collect=None, **kwargs):
+            captured["tools"] = [t["function"]["name"] for t in tools]
+            return "ok"
+
+        orig_run_agent = async_api.run_agent
+        try:
+            async_api.run_agent = fake_run_agent
+            with mock.patch.object(async_api.store, "set_status"), \
+                 mock.patch.object(async_api.store, "append_step"), \
+                 mock.patch.object(async_api.store, "cleanup"):
+                event = threading.Event()
+                asyncio.run(async_api._execute(
+                    "test-task-visibility",
+                    async_api.ChatRequest(message="hi"),
+                    event,
+                ))
+            self.assertNotIn("_private_probe", captured["tools"])
+        finally:
+            async_api.run_agent = orig_run_agent
+            build_tools._TOOL_SCHEMAS[:] = saved[0]
+            build_tools._TOOL_REGISTRY.clear()
+            build_tools._TOOL_REGISTRY.update(saved[1])
+            build_tools._TOOL_META.clear()
+            build_tools._TOOL_META.update(saved[2])
+
 
 class SecurityTest(unittest.TestCase):
     def setUp(self):

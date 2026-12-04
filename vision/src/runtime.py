@@ -63,6 +63,8 @@ class VisionConfig:
         self.ocr_variant = (env.get("VISION_OCR_VARIANT") or "mobile").strip().lower() or "mobile"
         self.actions_enabled = _env_bool(env.get("VISION_ACTIONS_ENABLED"), False)
         self.dry_run = _env_bool(env.get("VISION_DRY_RUN"), True)
+        self.cdp_port = int(_env_num(env.get("VISION_CDP_PORT"), 9335, float))
+        self.cdp_headless = _env_bool(env.get("VISION_CDP_HEADLESS"), True)
         self.observe_timeout = _env_num(env.get("VISION_OBSERVE_TIMEOUT"), DEFAULT_OBSERVE_TIMEOUT, float)
         self.max_elements = int(_env_num(env.get("VISION_MAX_ELEMENTS"), DEFAULT_MAX_ELEMENTS, float))
         self.max_image_bytes = int(_env_num(env.get("VISION_MAX_IMAGE_BYTES"), DEFAULT_MAX_IMAGE_BYTES, float))
