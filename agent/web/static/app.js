@@ -59,9 +59,11 @@ function connect() {
 }
 
 function handleMessage(msg) {
-  if (msg.type === "step") return renderStep(msg.step);
-  if (msg.type === "done") return finishRound(msg.content);
-  if (msg.type === "error") showError(msg.message);
+  const routed = routeMessage(msg);
+  if (!routed) return;
+  if (routed.kind === "step") return renderStep(routed.step);
+  if (routed.kind === "done") return finishRound(routed.content);
+  if (routed.kind === "error") showError(routed.message);
 }
 
 /* ---------- 发送 ---------- */
@@ -153,38 +155,27 @@ function renderStep(step) {
     return;
   }
 
-  if (step.type === "tool_call") {
-    const node = tlNode("toolcall", `调用 ${step.tool_name}`);
-    nodeBody(node, JSON.stringify(step.tool_args), true);
-    round.roundEl.appendChild(node);
-    scrollTimeline();
-    return;
-  }
-
-  if (step.type === "tool_result") {
-    const node = tlNode("toolresult", `结果 · ${step.tool_name}`);
-    const text = step.tool_result.length > 600
-      ? step.tool_result.slice(0, 600) + " …"
-      : step.tool_result;
-    nodeBody(node, text, true);
-    round.roundEl.appendChild(node);
-    scrollTimeline();
-    return;
-  }
+  const spec = stepCardSpec(step);
+  if (!spec) return;
 
   if (step.type === "answer") {
     if (!round.answerEl) {
       round.answerEl = el("div", "bubble agent");
       messagesEl.appendChild(round.answerEl);
-      const node = tlNode("answer", "回答");
-      nodeBody(node, step.content.length > 400
-        ? step.content.slice(0, 400) + " …" : step.content);
+      const node = tlNode(spec.cls, spec.badge);
+      nodeBody(node, spec.text);
       round.roundEl.appendChild(node);
     }
     round.answerEl.textContent += step.content;
     scrollBottom();
     scrollTimeline();
+    return;
   }
+
+  const node = tlNode(spec.cls, spec.badge);
+  nodeBody(node, spec.text, spec.mono);
+  round.roundEl.appendChild(node);
+  scrollTimeline();
 }
 
 function finishRound(content) {
@@ -212,7 +203,7 @@ fetch("/roles")
   .then((r) => r.json())
   .then((data) => {
     roleSel.innerHTML = "";
-    const roles = (data.roles || []).slice().sort((a, b) => (a === "default" ? -1 : b === "default" ? 1 : a.localeCompare(b)));
+    const roles = sortRoles(data.roles || []);
     roles.forEach((r) => {
       const opt = document.createElement("option");
       opt.value = r;
