@@ -666,9 +666,10 @@ class ElementEditorDialog(QDialog):
         self._update_header()
         self.main.statusBar().showMessage(
             f"已保存 [{group}] {name}（现共 {len(items)} 条）")
-        # 保存成功即关闭编辑窗：主窗状态栏已有回执，不再弹“保存成功”框
-        # （QMessageBox.information 在 Windows 上会触发系统提示音）
-        self.accept()
+        # 保存成功即关闭编辑窗：走 close() 统一触发 closeEvent（清除页面标记 +
+        # 注销 main._editor）。不能用 accept()——WA_DeleteOnClose 下 accept→done
+        # 会销毁 C++ 对象但不经过 closeEvent，留下悬垂引用与残留校验标记。
+        self.close()
 
     # ---------------- 关闭 ----------------
     def closeEvent(self, event) -> None:

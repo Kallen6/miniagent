@@ -620,11 +620,26 @@ class CaptureWindow(QMainWindow):
         self._lib_items = items
         self._reload_explorer(select)
         self._refresh_viewer_if_open()
-        if self._editor is not None and self._editor.isVisible():
-            self._editor._refresh_group_items()
+        self._safe_refresh_editor_groups()
         if status:
             self.statusBar().showMessage(f"{status}（共 {len(items)} 条）")
         return items
+
+    def _safe_refresh_editor_groups(self) -> None:
+        """刷新编辑器的分组下拉，但对悬垂引用免疫。
+
+        编辑器带 WA_DeleteOnClose：窗口销毁后 Python 侧引用可能还留着，
+        访问其方法会抛 RuntimeError（wrapped C/C++ object has been deleted）。
+        这类异常发生在库文件已写回之后，若任其逃出会把一次成功的删除/保存
+        误报成失败——这里就地注销引用并吞掉异常。
+        """
+        if self._editor is None:
+            return
+        try:
+            if self._editor.isVisible():
+                self._editor._refresh_group_items()
+        except RuntimeError:
+            self._editor = None
 
     def upsert_item(self, item: dict, old: tuple | None = None) -> list:
         """新增/更新元素。old=(group, name)：先把旧身份移除（支持重命名/换分组）。"""
@@ -806,8 +821,7 @@ class CaptureWindow(QMainWindow):
         self._reload_explorer()
         self._clear_detail("在左侧选择一个元素查看它的标签勾选情况；双击可在编辑窗口打开。")
         self._refresh_viewer_if_open()
-        if self._editor is not None and self._editor.isVisible():
-            self._editor._refresh_group_items()
+        self._safe_refresh_editor_groups()
 
     def _refresh_viewer_if_open(self) -> None:
         if self._viewer is not None and self._viewer.isVisible() and self._lib_path:
