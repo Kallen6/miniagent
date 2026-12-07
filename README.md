@@ -305,11 +305,15 @@ pip install -r vision/requirements-vision.txt
 | `VISION_OCR_LANG` | `ch` | OCR 语言（指定模型名时忽略） |
 | `VISION_MAX_ELEMENTS` | `80` | 单次观察返回元素上限，超出置 `truncated` |
 | `VISION_ACTIONS_ENABLED` | `0` | 为 `1` 时允许 `vision_click` 真实执行（P4 已实现） |
+| `VISION_CDP_PORT` | `9335` | CDP 截图/点击浏览器调试端口（被外部浏览器占用时自动换端口，不复用他人实例） |
+| `VISION_CDP_HEADLESS` | `1` | CDP 浏览器无头模式 |
+| `VISION_ALLOW_FILE_URL` | `0` | 为 `1` 时才允许 `file://` 页面观察（默认禁用，防本地敏感文件被 OCR） |
+| `VISION_ALLOWED_IMAGE_DIRS` | 空 | 本地图片观察白名单（分号分隔）；`vision/artifacts` 始终允许 |
 | `VISION_DRY_RUN` | `1` | 为 `1` 时强制 dry-run（只返回轨迹计划不发送事件） |
 
 ### Agent 工具用法（P3 已完成）
 
-`VISION_TOOLS_ENABLED=1` 时启动 `python main.py`（或 `demo/start_demo.py`），Agent 获得 `vision_operator` 角色与两个慢工具：
+`VISION_TOOLS_ENABLED=1` 时启动 `python main.py`（或 `demo/start_demo.py`），Agent 获得 `vision_operator` 角色与三个慢工具：
 
 | 工具 | 输入 | 返回 |
 |---|---|---|
@@ -319,12 +323,15 @@ pip install -r vision/requirements-vision.txt
 
 `vision_click` 双重安全门：`VISION_ACTIONS_ENABLED=1` 且 `VISION_DRY_RUN=0` 才发送真实事件；
 陈旧帧（页面已离开/TTL 过期）返回 `stale_frame`，越界返回滚动建议，动作后重截图验证。
+三个工具均支持可选 `session` 参数：会话命名空间隔离（A2），点击时需与观察一致。
+安全边界（阶段 A）：`image_path` 仅允许白名单目录（默认 `vision/artifacts` + `VISION_ALLOWED_IMAGE_DIRS`）；
+`file://` 页面默认禁用；CDP 不复用非本模块启动的浏览器。
 对话示例（`vision_operator` 角色）：「打开 https://example.com 并提取页面上的链接文字」「点击页面上的‘登录’按钮」。
 
 ### 测试与基准
 
 ```bash
-python -m unittest discover -s vision/tests -p "test_*.py"    # 88 个离线单元测试（假 OCR，无需视觉依赖）
+python -m unittest discover -s vision/tests -p "test_*.py"    # 104 个离线单元测试（假 OCR，视觉依赖缺失时相关用例自动跳过）
 python vision/tests/integration/capture_baseline.py           # CDP 生成基准截图（需 Chrome/Edge + PyChromeDevTools）
 python vision/tests/integration/bench_ocr.py --truth vision/tests/integration/baseline_truth.json
 python vision/tests/integration/click_smoke.py                # 视觉点击冒烟（自动开启真实点击，4 用例）
@@ -341,6 +348,15 @@ python vision/tests/integration/click_smoke.py                # 视觉点击冒�
 - **P5**：自定义 YOLO UI 控件检测（定位无文字图标等非文本控件；不阻塞 MVP）
 
 ## 更新日志
+
+### 2026.12.04 vision 阶段 A：安全与并发加固（Review 后修复）
+
+- **图片路径沙箱**：`image_path` 仅允许 `vision/artifacts` + `VISION_ALLOWED_IMAGE_DIRS`（分号分隔）白名单目录，越权路径先于存在性检查被拦截
+- **`file://` 默认禁用**：防止本地敏感文件（如 `.env`）被页面渲染后 OCR 泄露；受控测试页用 `VISION_ALLOW_FILE_URL=1` 显式开启（`click_smoke.py` 已内置）
+- **CDP 端口归属**：不复用非本模块启动的浏览器；端口被外部实例占用时自动换端口（`_select_port`），杜绝误操作用户浏览器
+- **并发修复**：CDP 会话启动/导航全程持锁；`FrameStore` 新增 `session` 命名空间（观察/提取/点击工具可选 `session` 参数，跨会话帧不可见）
+- **健壮性**：`mousePressed` 后异常也保证 `mouseReleased`（try/finally）；视觉单测 PIL 依赖改为可选（未安装时相关用例自动跳过，不再 collection 失败）
+- 视觉单测增至 104 个（新增 16 个阶段A专项用例），根目录回归 95 个通过；点击冒烟复验 4/4 passed
 
 ### 2026.12.04 vision 视觉模块 P4：视觉点击、轨迹与动作验证（MVP 闭环）
 

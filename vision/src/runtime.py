@@ -65,6 +65,13 @@ class VisionConfig:
         self.dry_run = _env_bool(env.get("VISION_DRY_RUN"), True)
         self.cdp_port = int(_env_num(env.get("VISION_CDP_PORT"), 9335, float))
         self.cdp_headless = _env_bool(env.get("VISION_CDP_HEADLESS"), True)
+        # A1 安全边界：file:// 页面默认禁用（本地测试页需显式开启）
+        self.allow_file_url = _env_bool(env.get("VISION_ALLOW_FILE_URL"), False)
+        # A1 图片路径白名单（分号分隔）；artifact_dir 始终允许，无需重复配置
+        raw_dirs = (env.get("VISION_ALLOWED_IMAGE_DIRS") or "").strip()
+        self.allowed_image_dirs = [
+            Path(p.strip()) for p in raw_dirs.split(";") if p.strip()
+        ] if raw_dirs else []
         self.observe_timeout = _env_num(env.get("VISION_OBSERVE_TIMEOUT"), DEFAULT_OBSERVE_TIMEOUT, float)
         self.max_elements = int(_env_num(env.get("VISION_MAX_ELEMENTS"), DEFAULT_MAX_ELEMENTS, float))
         self.max_image_bytes = int(_env_num(env.get("VISION_MAX_IMAGE_BYTES"), DEFAULT_MAX_IMAGE_BYTES, float))
@@ -175,11 +182,16 @@ def reset_ocr_engine() -> None:
 
 @dataclass
 class FrameEntry:
-    """FrameStore 中的一条缓存：Frame + element_id -> Element 映射。"""
+    """FrameStore 中的一条缓存：Frame + element_id -> Element 映射。
+
+    session 为非空字符串时属于该会话命名空间（A2 任务隔离）：
+    其他会话 lookup/get_element 视为 unknown（不可见）；空串为全局帧（向后兼容）。
+    """
 
     frame: Frame
     elements: dict
     stored_at: float
+    session: str = ""
 
 
 class FrameStore:
@@ -208,10 +220,13 @@ class FrameStore:
         self._entries: OrderedDict[str, FrameEntry] = OrderedDict()
         self._expired: OrderedDict[str, float] = OrderedDict()
 
-    def put(self, frame: Frame, elements: list[Element]) -> FrameEntry:
-        """登记一帧观察结果；同 frame_id 重复 put 时覆盖并刷新时间。"""
+    def put(self, frame: Frame, elements: list[Element], session: str = "") -> FrameEntry:
+        """登记一帧观察结果；同 frame_id 重复 put 时覆盖并刷新时间。
+
+        session 非空时归入该会话命名空间，其他会话不可见。
+        """
         mapping = {e.element_id: e for e in elements}
-        entry = FrameEntry(frame=frame, elements=mapping, stored_at=self._clock())
+        entry = FrameEntry(frame=frame, elements=mapping, stored_at=self._clock(), session=session or "")
         with self._lock:
             self._entries.pop(frame.frame_id, None)
             self._entries[frame.frame_id] = entry
@@ -223,13 +238,18 @@ class FrameStore:
                     self._expired.popitem(last=False)
         return entry
 
-    def lookup(self, frame_id: str, now: float | None = None) -> tuple[FrameEntry | None, str]:
+    def lookup(
+        self, frame_id: str, now: float | None = None, session: str = ""
+    ) -> tuple[FrameEntry | None, str]:
         now = self._clock() if now is None else now
         with self._lock:
             entry = self._entries.get(frame_id)
             if entry is None:
                 if frame_id in self._expired:
                     return None, "expired"
+                return None, "unknown"
+            # A2 会话隔离：其他会话的帧按 unknown 处理（不泄露存在性）
+            if entry.session and entry.session != (session or ""):
                 return None, "unknown"
             if now - entry.stored_at > self._ttl:
                 self._entries.pop(frame_id, None)
@@ -240,10 +260,10 @@ class FrameStore:
             return entry, "ok"
 
     def get_element(
-        self, frame_id: str, element_id: str, now: float | None = None
+        self, frame_id: str, element_id: str, now: float | None = None, session: str = ""
     ) -> tuple[Frame | None, Element | None, str]:
         """定位 frame 内元素；reason 同 lookup，元素缺失时为 element_missing。"""
-        entry, reason = self.lookup(frame_id, now)
+        entry, reason = self.lookup(frame_id, now, session=session)
         if entry is None:
             return None, None, reason
         element = entry.elements.get(element_id)

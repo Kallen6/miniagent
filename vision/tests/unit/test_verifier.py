@@ -6,7 +6,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from PIL import Image, ImageDraw  # noqa: E402  paddleocr 依赖，随 requirements-vision 安装
+try:
+    from PIL import Image, ImageDraw  # noqa: E402  paddleocr 依赖，随 requirements-vision 安装
+    HAS_PIL = True
+except ImportError:  # A3：未安装可选视觉依赖时跳过，而非 collection 失败
+    Image = ImageDraw = None
+    HAS_PIL = False
 
 from vision.src.actions.verifier import verify_click  # noqa: E402
 from vision.src.schemas import (  # noqa: E402
@@ -46,6 +51,7 @@ def render_png(bg="#ffffff", patch=None):
 BBOX = [50, 30, 150, 70]
 
 
+@unittest.skipUnless(HAS_PIL, "PIL 未安装（可选视觉依赖）")
 class TestVerifyClick(unittest.TestCase):
     def test_no_change_unknown(self):
         before = make_frame(render_png())

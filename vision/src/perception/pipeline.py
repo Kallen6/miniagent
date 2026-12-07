@@ -67,18 +67,20 @@ def observe(
     contains: str | None = None,
     region_px: list | None = None,
     limit: int | None = None,
+    session: str = "",
     config: VisionConfig | None = None,
 ) -> Observation:
     """完整观察：捕获（本地图片 / CDP 页面 / 现成 Frame）→ OCR → 过滤 → 产物与登记。
 
     输入优先级：frame > page_url > image_path；limit 缺省取 config.max_elements，
-    超过上限截断并置 truncated=True。
+    超过上限截断并置 truncated=True。session 非空时帧归入该会话命名空间（A2 隔离）。
     """
     cfg = config or get_config()
     if frame is None:
         if page_url:
             frame = cdp_capture.capture_cdp_page(
                 page_url, port=cfg.cdp_port, headless=cfg.cdp_headless,
+                allow_file=cfg.allow_file_url,
             )
         elif image_path:
             frame = local_image.capture_local_image(image_path, cfg)
@@ -96,7 +98,7 @@ def observe(
         truncated = True
 
     screenshot_ref = save_frame_artifact(frame, cfg)
-    FRAME_STORE.put(frame, raw)
+    FRAME_STORE.put(frame, raw, session=session)
 
     observation = Observation(
         frame_id=frame.frame_id,

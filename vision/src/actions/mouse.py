@@ -71,10 +71,13 @@ def dispatch_click(session, plan: ClickPlan) -> None:
         "Input.dispatchMouseEvent", type="mousePressed",
         x=int(round(tx)), y=int(round(ty)), button="left", clickCount=1,
     )
-    time.sleep(RELEASE_DELAY_S)
-    session.call(
-        "Input.dispatchMouseEvent", type="mouseReleased",
-        x=int(round(tx)), y=int(round(ty)), button="left", clickCount=1,
-    )
+    try:
+        time.sleep(RELEASE_DELAY_S)
+    finally:
+        # A3：无论中间是否异常，都必须释放鼠标，避免页面残留按下状态
+        session.call(
+            "Input.dispatchMouseEvent", type="mouseReleased",
+            x=int(round(tx)), y=int(round(ty)), button="left", clickCount=1,
+        )
     logger.info("鼠标点击已派发 target=(%.1f,%.1f) points=%d",
                 tx, ty, len(plan.points))

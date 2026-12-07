@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("VISION_ACTIONS_ENABLED", "1")
 os.environ.setdefault("VISION_DRY_RUN", "0")
+os.environ.setdefault("VISION_ALLOW_FILE_URL", "1")  # A1：受控本地测试页显式开启 file://
 
 from vision.src.perception.pipeline import observe  # noqa: E402
 from vision.src.tools.interact import vision_click  # noqa: E402

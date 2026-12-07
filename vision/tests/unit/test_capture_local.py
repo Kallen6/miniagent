@@ -73,12 +73,17 @@ class TestCaptureLocalImage(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         self.png_path = self.dir / "shot.png"
         self.png_path.write_bytes(make_png(4, 5))
+        # A1：测试目录加入白名单（artifact_dir 用独立子目录避免污染真实 artifacts）
+        self.cfg = VisionConfig(env={
+            "VISION_ALLOWED_IMAGE_DIRS": str(self.dir),
+            "VISION_ARTIFACT_DIR": str(self.dir / "artifacts"),
+        })
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def test_capture_ok(self):
-        frame = capture_local_image(str(self.png_path))
+        frame = capture_local_image(str(self.png_path), config=self.cfg)
         self.assertEqual(frame.width, 4)
         self.assertEqual(frame.height, 5)
         self.assertEqual(frame.viewport, {"width": 4, "height": 5})
@@ -90,25 +95,28 @@ class TestCaptureLocalImage(unittest.TestCase):
 
     def test_missing_file(self):
         with self.assertRaises(CaptureError) as ctx:
-            capture_local_image(str(self.dir / "nope.png"))
+            capture_local_image(str(self.dir / "nope.png"), config=self.cfg)
         self.assertEqual(ctx.exception.code, ERR_CAPTURE_FAILED)
 
     def test_unsupported_suffix(self):
         p = self.dir / "shot.bmp"
         p.write_bytes(b"BMxx")
         with self.assertRaises(CaptureError) as ctx:
-            capture_local_image(str(p))
+            capture_local_image(str(p), config=self.cfg)
         self.assertEqual(ctx.exception.code, ERR_CAPTURE_FAILED)
 
     def test_bad_magic_bytes(self):
         p = self.dir / "fake.png"
         p.write_bytes(b"not-a-png-at-all-but-long-enough")
         with self.assertRaises(CaptureError) as ctx:
-            capture_local_image(str(p))
+            capture_local_image(str(p), config=self.cfg)
         self.assertEqual(ctx.exception.code, ERR_CAPTURE_FAILED)
 
     def test_oversize(self):
-        cfg = VisionConfig(env={"VISION_MAX_IMAGE_BYTES": "4"})
+        cfg = VisionConfig(env={
+            "VISION_MAX_IMAGE_BYTES": "4",
+            "VISION_ALLOWED_IMAGE_DIRS": str(self.dir),
+        })
         with self.assertRaises(CaptureError) as ctx:
             capture_local_image(str(self.png_path), config=cfg)
         self.assertEqual(ctx.exception.code, ERR_CAPTURE_FAILED)
@@ -121,8 +129,25 @@ class TestCaptureLocalImage(unittest.TestCase):
         data = b"\xff\xd8" + sof0 + b"\xff\xd9"
         p = self.dir / "shot.jpg"
         p.write_bytes(data)
-        frame = capture_local_image(str(p))
+        frame = capture_local_image(str(p), config=self.cfg)
         self.assertEqual((frame.width, frame.height), (8, 6))
+
+    def test_whitelist_rejects_outside_path(self):
+        # A1：白名单外路径即使不存在也应被沙箱拦截（先于存在性检查）
+        outside = self.dir.parent / "outside_a1_test.png"
+        with self.assertRaises(CaptureError) as ctx:
+            capture_local_image(str(outside), config=self.cfg)
+        self.assertEqual(ctx.exception.code, ERR_CAPTURE_FAILED)
+        self.assertIn("白名单", str(ctx.exception))
+
+    def test_artifact_dir_always_allowed(self):
+        # A1：artifact_dir 无需配置即允许
+        art = Path(self.cfg.artifact_dir)
+        art.mkdir(parents=True, exist_ok=True)
+        p = art / "ok.png"
+        p.write_bytes(make_png(2, 2))
+        frame = capture_local_image(str(p), config=self.cfg)
+        self.assertEqual(frame.width, 2)
 
 
 if __name__ == "__main__":

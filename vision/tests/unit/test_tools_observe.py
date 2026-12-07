@@ -170,7 +170,7 @@ class TestVisionObserve(TempArtifactCase):
             result = observe_tool.vision_observe(page_url="https://example.test/")
         p.assert_called_once_with(
             image_path=None, page_url="https://example.test/",
-            contains=None, region_px=None, limit=None,
+            contains=None, region_px=None, limit=None, session="",
         )
         self.assertEqual(result["page_url"], "https://example.test/")
 

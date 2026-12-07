@@ -9,7 +9,12 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from PIL import Image, ImageDraw  # noqa: E402
+try:
+    from PIL import Image, ImageDraw  # noqa: E402
+    HAS_PIL = True
+except ImportError:  # A3：未安装可选视觉依赖时跳过，而非 collection 失败
+    Image = ImageDraw = None
+    HAS_PIL = False
 
 from agent.agent_tools import build_tools  # noqa: E402
 from vision.src.actions import mouse as mouse_mod  # noqa: E402
@@ -95,6 +100,7 @@ class InteractCase(unittest.TestCase):
         self.addCleanup(p.stop)
 
 
+@unittest.skipUnless(HAS_PIL, "PIL 未安装（可选视觉依赖）")
 class TestLookupErrors(InteractCase):
     def test_frame_not_found(self):
         result = interact_tool.vision_click(frame_id="frame-404", element_id="e1")
@@ -116,6 +122,7 @@ class TestLookupErrors(InteractCase):
         self.assertIn("本地图片", result["message"])
 
 
+@unittest.skipUnless(HAS_PIL, "PIL 未安装（可选视觉依赖）")
 class TestSafetyGates(InteractCase):
     def test_actions_disabled_rejects_execution(self):
         self.put_default_frame()
@@ -133,6 +140,7 @@ class TestSafetyGates(InteractCase):
         self.assertEqual(result["error"], ERR_STALE_FRAME)
 
 
+@unittest.skipUnless(HAS_PIL, "PIL 未安装（可选视觉依赖）")
 class TestDryRun(InteractCase):
     def test_dry_run_returns_plan_without_events(self):
         self.put_default_frame()
@@ -151,6 +159,7 @@ class TestDryRun(InteractCase):
         self.assertEqual(dispatched, [])  # dry-run 绝不发事件
 
 
+@unittest.skipUnless(HAS_PIL, "PIL 未安装（可选视觉依赖）")
 class TestExecute(InteractCase):
     def test_execute_success(self):
         frame, _ = self.put_default_frame()

@@ -17,6 +17,7 @@ import logging
 import sys
 import threading
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from .base import CaptureError, build_frame_from_bytes
@@ -25,18 +26,37 @@ logger = logging.getLogger("miniagent")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 CDP_TOOLS_DIR = PROJECT_ROOT / "CdpTools"
-_ALLOWED_SCHEMES = ("http", "https", "file")
+_ALLOWED_SCHEMES = ("http", "https")
 DEFAULT_VIEWPORT = {"width": 1280, "height": 720}
 
 
-def validate_page_url(page_url: str) -> str:
+def validate_page_url(page_url: str, allow_file: bool = False) -> str:
+    """URL 白名单：http/https 始终允许；file:// 需显式开启（A1 防本地敏感文件被 OCR）。"""
     url = (page_url or "").strip()
     if not url:
         raise CaptureError("page_url 不能为空")
-    parsed = urllib.parse.urlparse(url)
-    if (parsed.scheme or "").lower() not in _ALLOWED_SCHEMES:
-        raise CaptureError(f"不支持的页面协议: {parsed.scheme or '(空)'}（仅 http/https/file）")
+    scheme = (urllib.parse.urlparse(url).scheme or "").lower()
+    if scheme == "file":
+        if not allow_file:
+            raise CaptureError(
+                "file:// 协议默认禁用（防止本地敏感文件被截图识别）；"
+                "仅受控测试页可通过 VISION_ALLOW_FILE_URL=1 开启"
+            )
+        return url
+    if scheme not in _ALLOWED_SCHEMES:
+        raise CaptureError(f"不支持的页面协议: {scheme or '(空)'}（仅 http/https）")
     return url
+
+
+def _port_alive(port: int, timeout: float = 1.0) -> bool:
+    """探测 CDP 调试端口是否存活（不依赖 CdpTools 导入）。"""
+    try:
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/json/version", timeout=timeout
+        ) as resp:
+            return resp.status == 200
+    except Exception:  # noqa: BLE001
+        return False
 
 
 class _CdpSessionManager:
@@ -47,6 +67,7 @@ class _CdpSessionManager:
         self._browser = None
         self._port = None
         self._headless = True
+        self._owned_ports: set[int] = set()  # A1：本进程启动过的端口（端口归属记录）
 
     def _import_browser(self):
         if str(CDP_TOOLS_DIR) not in sys.path:
@@ -57,33 +78,53 @@ class _CdpSessionManager:
             raise CaptureError(f"CdpTools 不可用（{exc}）") from exc
         return Browser
 
+    def _select_port(self, requested: int) -> int:
+        """A1 端口归属：不复用非本模块启动的浏览器；被占用时自动向后找空闲端口。
+
+        已登记 owned 的端口即使存活也允许复用（是本进程之前启动的实例）。
+        """
+        candidate = int(requested)
+        for _ in range(10):
+            if candidate in self._owned_ports or not _port_alive(candidate):
+                return candidate
+            logger.warning("CDP 端口 %s 被非本模块浏览器占用，尝试下一端口", candidate)
+            candidate += 1
+        raise CaptureError(
+            f"CDP 端口段 {requested}~{requested + 9} 均被非本模块浏览器占用，无法安全启动"
+        )
+
     def _ensure_browser(self, port: int, headless: bool):
         Browser = self._import_browser()
-        if self._browser is not None and self._port == port and self._browser.is_alive():
+        # 只复用本进程已启动且存活的浏览器（绝不接管外部浏览器实例）
+        if self._browser is not None and self._browser.is_alive():
             return self._browser
         if self._browser is not None:
             try:
                 self._browser.close(kill=True)
             except Exception:  # noqa: BLE001
                 pass
+        actual_port = self._select_port(port)
         self._browser = Browser.launch(
-            port=port, url="about:blank", headless=headless,
+            port=actual_port, url="about:blank", headless=headless,
             window_size=(DEFAULT_VIEWPORT["width"], DEFAULT_VIEWPORT["height"]),
         )
-        self._port = port
+        self._owned_ports.add(actual_port)
+        self._port = actual_port
         self._headless = headless
-        logger.info("CDP 浏览器已启动 port=%s headless=%s", port, headless)
+        logger.info("CDP 浏览器已启动 port=%s headless=%s", actual_port, headless)
         return self._browser
 
     def get_tab(self, page_url: str, port: int, headless: bool):
-        browser = self._ensure_browser(port, headless)
-        tab = browser.current
-        if tab is None:
-            tab = browser.new_tab(page_url)
-        elif tab.url != page_url:
-            tab.goto(page_url, wait_load=True)
-        tab.wait_ready(timeout=15)
-        return tab
+        # A2 并发安全：启动/导航全程持锁（RLock，_ensure_browser 内部可重入）
+        with self._lock:
+            browser = self._ensure_browser(port, headless)
+            tab = browser.current
+            if tab is None:
+                tab = browser.new_tab(page_url)
+            elif tab.url != page_url:
+                tab.goto(page_url, wait_load=True)
+            tab.wait_ready(timeout=15)
+            return tab
 
     def peek_tab(self):
         """只探查当前标签页，不导航、不启动浏览器；供陈旧帧检查使用。"""
@@ -120,9 +161,11 @@ def peek_current_tab():
     return _MANAGER.peek_tab()
 
 
-def capture_cdp_page(page_url: str, port: int = 9335, headless: bool = True):
+def capture_cdp_page(
+    page_url: str, port: int = 9335, headless: bool = True, allow_file: bool = False
+):
     """对 CDP 页面截图并构建 Frame（viewport/DPR/滚动取自页面实测值）。"""
-    url = validate_page_url(page_url)
+    url = validate_page_url(page_url, allow_file=allow_file)
     try:
         tab = _MANAGER.get_tab(url, port, headless)
         session = tab.session  # property（CdpSession）

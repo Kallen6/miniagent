@@ -108,6 +108,7 @@ _OBSERVE_PARAMS = {
     "contains": "可选：仅返回文本包含该关键词的元素",
     "region_px": "可选：[x1,y1,x2,y2]，仅返回中心落在该区域的元素",
     "limit": "可选：最多返回的元素条数",
+    "session": "可选：会话命名空间（多任务隔离），点击时需与观察一致",
 }
 
 _EXTRACT_DESC = (
@@ -122,6 +123,8 @@ _EXTRACT_PARAMS = {
     "region_px": "可选：[x1,y1,x2,y2]，仅返回中心落在该区域的元素",
 }
 
+_EXTRACT_PARAMS["session"] = "可选：会话命名空间（多任务隔离）"
+
 
 def vision_observe(
     image_path: str = "",
@@ -129,6 +132,7 @@ def vision_observe(
     contains: str = "",
     region_px: list | None = None,
     limit: int | None = None,
+    session: str = "",
 ) -> dict:
     invalid = _check_source(image_path, page_url)
     if invalid is not None:
@@ -140,6 +144,7 @@ def vision_observe(
             contains=contains or None,
             region_px=region_px,
             limit=limit,
+            session=session,
         )
         return _bounded_observation(obs)
     except (ModelMissingError, CaptureError, OCRInferenceError) as exc:
@@ -154,6 +159,7 @@ def vision_extract(
     image_path: str = "",
     page_url: str = "",
     region_px: list | None = None,
+    session: str = "",
 ) -> dict:
     if not target.strip():
         return error_result(ERR_CAPTURE_FAILED, "target 不能为空")
@@ -166,6 +172,7 @@ def vision_extract(
             page_url=page_url or None,
             contains=target,
             region_px=region_px,
+            session=session,
         )
         cfg = _CFG
         full = obs.to_dict()

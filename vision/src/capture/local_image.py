@@ -1,7 +1,10 @@
 """本地图片 Frame 构建：离线观察主路径（P2.3）。
 
-校验存在性、后缀、空文件、大小上限与真实格式（magic bytes），
-成功后返回 Frame（viewport 即图片尺寸、dpr=1、无滚动偏移）。
+校验顺序（A1 安全边界）：
+1. 路径白名单沙箱——仅允许 artifact_dir 与 VISION_ALLOWED_IMAGE_DIRS（分号分隔）
+   下的图片，其余路径一律拒绝（含 ../ 逃逸、绝对路径越权）；
+2. 存在性、后缀、空文件、大小上限；
+3. 真实格式（magic bytes）。
 """
 from __future__ import annotations
 
@@ -11,10 +14,36 @@ from ..runtime import VisionConfig, get_config
 from .base import SUPPORTED_SUFFIXES, CaptureError, build_frame_from_bytes
 
 
+def _allowed_roots(cfg: VisionConfig) -> list[Path]:
+    roots = [cfg.artifact_dir, *cfg.allowed_image_dirs]
+    resolved = []
+    for root in roots:
+        try:
+            resolved.append(Path(root).resolve())
+        except OSError:
+            continue
+    return resolved
+
+
+def check_image_path_allowed(image_path: str, cfg: VisionConfig) -> Path:
+    """白名单校验：路径必须位于 artifact_dir 或 VISION_ALLOWED_IMAGE_DIRS 之内。"""
+    try:
+        resolved = Path(image_path).resolve()
+    except OSError as exc:
+        raise CaptureError(f"图片路径解析失败: {exc}") from exc
+    for root in _allowed_roots(cfg):
+        if resolved == root or root in resolved.parents:
+            return resolved
+    raise CaptureError(
+        f"图片路径不在白名单内: {resolved}。"
+        "仅允许 artifacts 目录或 VISION_ALLOWED_IMAGE_DIRS（分号分隔）下的图片"
+    )
+
+
 def capture_local_image(image_path: str, config: VisionConfig | None = None):
     """从本地 PNG/JPEG 图片构建 Frame；失败抛 CaptureError(code=capture_failed)。"""
     cfg = config or get_config()
-    path = Path(image_path)
+    path = check_image_path_allowed(image_path, cfg)  # A1：先沙箱，避免存在性探测
     if not path.is_file():
         raise CaptureError(f"图片不存在: {path}")
     if path.suffix.lower() not in SUPPORTED_SUFFIXES:

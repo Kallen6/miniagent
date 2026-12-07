@@ -55,6 +55,7 @@ _CLICK_PARAMS = {
     "frame_id": "观察结果返回的 frame_id（必填）",
     "element_id": "观察结果中的目标 element_id（必填）",
     "dry_run": "true=仅返回轨迹计划不发送事件（默认）；false=执行真实点击",
+    "session": "可选：会话命名空间，需与观察时一致（多任务隔离）",
 }
 
 
@@ -77,10 +78,10 @@ def _error_for_lookup(reason: str, frame_id: str, element_id: str) -> dict:
     return error_result(ERR_FRAME_NOT_FOUND, f"帧 {frame_id} 不存在，请先调用 vision_observe 观察页面")
 
 
-def vision_click(frame_id: str, element_id: str, dry_run: bool = True) -> dict:
+def vision_click(frame_id: str, element_id: str, dry_run: bool = True, session: str = "") -> dict:
     """按 frame_id + element_id 执行视觉点击；返回 ActionResult 字典。"""
     cfg = VisionConfig()  # 读新鲜配置：安全开关可随时通过环境变量调整
-    frame, element, reason = FRAME_STORE.get_element(frame_id, element_id)
+    frame, element, reason = FRAME_STORE.get_element(frame_id, element_id, session=session)
     if frame is None or element is None:
         return _error_for_lookup(reason, frame_id, element_id)
     if not frame.page_url:
@@ -104,7 +105,7 @@ def vision_click(frame_id: str, element_id: str, dry_run: bool = True) -> dict:
                 ERR_STALE_FRAME,
                 f"页面已离开观察时的地址（当前: {getattr(tab, 'url', None) or '无会话'}），请重新观察",
             )
-        session = tab.session  # property（CdpSession）
+        cdp_session = tab.session  # property（CdpSession）；与 session 参数（命名空间）区分
 
         target = coordinates.resolve_click_target(element.bbox_px, frame.dpr, frame.viewport)
         if not target.in_viewport:
@@ -136,9 +137,10 @@ def vision_click(frame_id: str, element_id: str, dry_run: bool = True) -> dict:
             out["plan"] = action_result["plan"]
             return out
 
-        mouse.dispatch_click(session, plan)
+        mouse.dispatch_click(cdp_session, plan)
         after = cdp_capture.capture_cdp_page(
             frame.page_url, port=cfg.cdp_port, headless=cfg.cdp_headless,
+            allow_file=cfg.allow_file_url,
         )
         status, message, ratio = verifier.verify_click(frame, after, element.bbox_px)
         new_ref = save_frame_artifact(after, cfg)
