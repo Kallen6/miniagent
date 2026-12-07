@@ -1,5 +1,4 @@
-# Virtualenv (project venv lives in miniagt/)
-miniagt/
+# Virtualenv (project venv lives in .venv/)
 venv/
 .venv/
 env/
@@ -47,10 +46,7 @@ mkd/
 # Runtime task store (agent/service/task_store.py)
 agent/data/
 
-mkd/
-
 .codebuddy/
-pri/
 
 # Vision runtime artifacts & local model weights (keep MODELS.md manifest)
 vision/artifacts/

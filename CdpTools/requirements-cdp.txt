@@ -1,0 +1,11 @@
+# CdpTools 依赖（与根 requirements.txt 隔离，独立安装）
+# 只用 agent 核心不需要安装本文件；使用 CDP 捕获器/流程编排时安装：
+#   pip install -r CdpTools/requirements-cdp.txt
+# 说明：websocket-client 同时是根目录冒烟测试的客户端依赖（根 requirements.txt 已含），
+#       此处重复列出以保证 CdpTools 作为独立项目安装时完整可用。
+
+PyQt5==5.15.11
+PyQt5-Qt5==5.15.2
+PyQt5_sip==12.20.0
+PyChromeDevTools>=1.0.4
+websocket-client==1.9.2

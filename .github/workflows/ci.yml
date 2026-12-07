@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装核心依赖（不含 CDP/视觉重依赖）
+        run: pip install -r requirements.txt
+      - name: 根目录单元测试
+        run: python -m unittest discover -s tests -p "test_*.py"
+      - name: 视觉离线单元测试（视觉依赖缺失的用例自动跳过）
+        run: python -m unittest discover -s vision/tests -p "test_*.py"
+
+  smoke:
+    # 服务冒烟：起停真实服务。先观察稳定性，两轮通过后转为必跑（去掉 continue-on-error）
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python tests/test_phase4_6_smoke.py

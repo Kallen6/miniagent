@@ -72,14 +72,18 @@ graph LR
 
 ```bash
 # Windows
-python -m venv miniagt
-miniagt\Scripts\activate
-pip install -r requirements.txt
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt          # agent 核心（Web 服务 / 工具 / 测试客户端）
 
 # macOS / Linux
-python3 -m venv miniagt
-source miniagt/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+
+# 可选扩展（只用 agent 核心不需要安装）
+pip install -r CdpTools/requirements-cdp.txt    # CDP 网页自动化（含 PyQt5 捕获器）
+pip install -r vision/requirements-vision.txt   # 视觉模块（PaddleOCR 重依赖）
 ```
 
 ### 配置密钥
