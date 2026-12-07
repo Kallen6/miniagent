@@ -648,10 +648,9 @@ class ElementEditorDialog(QDialog):
         self._update_header()
         self.main.statusBar().showMessage(
             f"已保存 [{group}] {name}（现共 {len(items)} 条）")
-        QMessageBox.information(self, "保存成功",
-                                f"[{group}] {name} 已写入\n{self.main._lib_path}\n\n"
-                                f"checked_nodes = {payload['checked']}\n"
-                                f"参与匹配的层 = {list(payload['node_rules'].keys())}")
+        # 保存成功即关闭编辑窗：主窗状态栏已有回执，不再弹“保存成功”框
+        # （QMessageBox.information 在 Windows 上会触发系统提示音）
+        self.accept()
 
     # ---------------- 关闭 ----------------
     def closeEvent(self, event) -> None:
