@@ -25,9 +25,9 @@ jobs:
         run: python -m unittest discover -s vision/tests -p "test_*.py"
 
   smoke:
-    # 服务冒烟：起停真实服务。先观察稳定性，两轮通过后转为必跑（去掉 continue-on-error）
+    # 服务冒烟：起停真实服务。观察期 run #1/#2 连续通过，2026.12.07 起转为必跑；
+    # 若偶发不稳可临时加回 continue-on-error: true 并据日志排查
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
