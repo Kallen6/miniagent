@@ -37,14 +37,39 @@ element_capture_qt.py -- Qt 元素捕获器（CDP 原生拾取 + 层级/标签�
 
 from __future__ import annotations
 
+import os
 import sys
+import traceback
 
 from PyQt5.QtWidgets import QApplication
 
+from .config import writable_dir
 from .ui.main_window import CaptureWindow
 
 
+def _install_crash_log() -> None:
+    """把未捕获异常的现场落盘。
+
+    PyQt5 对槽内未捕获异常的处理是：先调 sys.excepthook，再 qFatal abort
+    （用户看到的就是整个程序闪退）。这里借 excepthook 把 traceback 追加写入
+    可写目录，闪退后仍有现场可查；stderr 输出保持默认行为。
+    """
+    log_path = os.path.join(writable_dir(), "capture_error.log")
+
+    def hook(exc_type, exc, tb):
+        try:
+            with open(log_path, "a", encoding="utf-8") as fh:
+                fh.write("\n" + "=" * 60 + "\n")
+                traceback.print_exception(exc_type, exc, tb, file=fh)
+        except Exception:
+            pass
+        sys.__excepthook__(exc_type, exc, tb)
+
+    sys.excepthook = hook
+
+
 def main() -> int:
+    _install_crash_log()
     app = QApplication(sys.argv)
     win = CaptureWindow()
     win.show()

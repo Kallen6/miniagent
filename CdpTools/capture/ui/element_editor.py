@@ -222,14 +222,25 @@ class ElementEditorDialog(QDialog):
             self.setWindowTitle("元素编辑 — 新捕获")
         self.lbl_source.setToolTip((self.info or {}).get("target_page") or "")
 
+    @staticmethod
+    def _safe_target_index(info: dict, default: int) -> int:
+        """target_index 缺失/非数字时回退默认值（脏数据不让槽函数崩溃）。"""
+        try:
+            return int(info.get("target_index", default))
+        except (TypeError, ValueError):
+            return default
+
     def _fill(self, info: dict, keep_name: bool = False) -> None:
         # 1) 重建数据源
         self._loading = True
         try:
             layers = info.get("layers") or []
             self.layer_rules = {}
-            for layer in layers:
-                idx = int(layer.get("index"))
+            for i, layer in enumerate(layers):
+                try:
+                    idx = int(layer.get("index", i))
+                except (TypeError, ValueError):
+                    idx = i
                 rules = {}
                 for rule in layer.get("rules") or []:
                     name = str(rule.get("name"))
@@ -244,14 +255,16 @@ class ElementEditorDialog(QDialog):
 
             saved_checked = info.get("checked_nodes")
             if saved_checked is not None:
-                self.layer_checked = {int(x) for x in saved_checked}
+                # 只接受数值型层号（历史库文件可能混入脏数据）
+                self.layer_checked = {int(x) for x in saved_checked
+                                      if isinstance(x, (int, float)) and x >= 0}
             else:
                 # 默认只勾两层：目标层（链路最底层）+ 紧邻的上一级
-                target = int(info.get("target_index", len(layers) - 1))
+                target = self._safe_target_index(info, len(layers) - 1)
                 self.layer_checked = {target}
                 if target - 1 >= 0:
                     self.layer_checked.add(target - 1)
-            target = int(info.get("target_index", len(layers) - 1))
+            target = self._safe_target_index(info, len(layers) - 1)
 
             # 2) 层级树
             self.tree_layers.clear()
@@ -260,8 +273,9 @@ class ElementEditorDialog(QDialog):
                 attrs = node.get("attributes") or {}
                 if attrs.get("id"):
                     label += f"#{attrs['id']}"
-                if attrs.get("class"):
-                    label += f".{str(attrs['class']).split()[0]}"
+                cls_head = str(attrs.get("class") or "").split()
+                if cls_head:
+                    label += f".{cls_head[0]}"
                 item = QTreeWidgetItem([label, str(node.get("index")),
                                         str(node.get("sibling_count")),
                                         str(node.get("innerText", ""))[:40]])
@@ -329,7 +343,11 @@ class ElementEditorDialog(QDialog):
             return
         tag = ""
         for layer in (self.info or {}).get("layers") or []:
-            if int(layer.get("index", -1)) == idx:
+            try:
+                lidx = int(layer.get("index", -1))
+            except (TypeError, ValueError):
+                continue
+            if lidx == idx:
                 tag = f"<{layer.get('tag')}>"
                 break
         in_use = "✓ 已参与定位" if idx in self.layer_checked else "✗ 未参与定位（左侧未勾选）"

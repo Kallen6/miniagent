@@ -389,34 +389,40 @@ class CaptureWindow(QMainWindow):
         self.statusBar().showMessage("请在浏览器中点击目标元素（ESC 取消）")
 
     def on_poll(self) -> None:
-        node = self.cdp.poll_pick()
-        if node is None:
-            return
-        self.timer.stop()
-        self.btn_pick.setText("开始拾取")
-        if node == PICK_CLOSED:
-            self._on_cdp_closed("浏览器连接已断开（页面被关闭？），拾取已停止")
-            return
-        self.statusBar().showMessage("正在读取元素信息 ...")
-        self.cdp.stop_pick()
-        if node == -1:
-            self.statusBar().showMessage("已取消拾取（ESC）")
-            return
         try:
-            info = self.cdp.capture(node)
-        except CdpClosed as exc:
-            self._on_cdp_closed(str(exc))
-            return
-        except (CdpError, CdpTimeout) as exc:
-            self.statusBar().showMessage(f"读取元素失败：{exc}")
-            return
-        if not info:
-            self.statusBar().showMessage("读取元素失败，请重试")
-            return
-        self.statusBar().showMessage(
-            f"已捕获 <{info.get('tag_name')}>，共 {len(info.get('node_path') or [])} 层；"
-            f"在编辑窗口勾选标签，验证后保存")
-        self._open_editor(new_info=info)
+            node = self.cdp.poll_pick()
+            if node is None:
+                return
+            self.timer.stop()
+            self.btn_pick.setText("开始拾取")
+            if node == PICK_CLOSED:
+                self._on_cdp_closed("浏览器连接已断开（页面被关闭？），拾取已停止")
+                return
+            self.statusBar().showMessage("正在读取元素信息 ...")
+            self.cdp.stop_pick()
+            if node == -1:
+                self.statusBar().showMessage("已取消拾取（ESC）")
+                return
+            try:
+                info = self.cdp.capture(node)
+            except CdpClosed as exc:
+                self._on_cdp_closed(str(exc))
+                return
+            except (CdpError, CdpTimeout) as exc:
+                self.statusBar().showMessage(f"读取元素失败：{exc}")
+                return
+            if not info:
+                self.statusBar().showMessage("读取元素失败，请重试")
+                return
+            self.statusBar().showMessage(
+                f"已捕获 <{info.get('tag_name')}>，共 {len(info.get('node_path') or [])} 层；"
+                f"在编辑窗口勾选标签，验证后保存")
+            self._open_editor(new_info=info)
+        except Exception as exc:  # noqa: BLE001
+            # 兜底：槽内未捕获异常会让 PyQt5 直接 abort 进程（整个程序闪退）
+            self.timer.stop()
+            self.btn_pick.setText("开始拾取")
+            QMessageBox.critical(self, "拾取处理异常", str(exc))
 
     def on_shot_pick(self) -> None:
         """截图拾取：给"窗口在屏幕外/被挡住/后台标签"准备的入口。
@@ -700,7 +706,10 @@ class CaptureWindow(QMainWindow):
                 f"分组 {group} 下有 {count} 个元素，会一并删除并直接写回文件。\n\n继续？"
         ) != QMessageBox.Yes:
             return
-        self.delete_group(group)
+        try:
+            self.delete_group(group)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "删除失败", str(exc))
 
     def on_rename_element(self) -> None:
         if self._current_item is None:
@@ -715,7 +724,10 @@ class CaptureWindow(QMainWindow):
         if self._find_item(group, text) is not None:
             QMessageBox.warning(self, "重名", f"分组 {group} 下已有名为 {text} 的元素。")
             return
-        self.rename_item(old, group, text)
+        try:
+            self.rename_item(old, group, text)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "重命名失败", str(exc))
 
     def on_delete_element(self) -> None:
         if self._current_item is None:
@@ -727,7 +739,11 @@ class CaptureWindow(QMainWindow):
                 self, "删除元素",
                 f"删除 [{group}] {name}？会直接写回文件。") != QMessageBox.Yes:
             return
-        self.delete_item(name, group)
+        try:
+            self.delete_item(name, group)
+        except Exception as exc:  # noqa: BLE001
+            # 文件被占用/权限问题等都会在这里抛出；异常出槽 = PyQt5 abort 进程
+            QMessageBox.critical(self, "删除失败", str(exc))
 
     def on_refresh_library(self) -> None:
         """重新从磁盘读库（文件可能被外部改过）。"""
@@ -748,13 +764,33 @@ class CaptureWindow(QMainWindow):
 
     # ---------------- 编辑窗口 ----------------
     def _open_editor(self, new_info: dict | None = None, item: dict | None = None) -> None:
-        """打开/复用编辑窗口：new_info=新捕获；item=库中已有元素。"""
+        """打开/复用编辑窗口：new_info=新捕获；item=库中已有元素。
+
+        构建/装载数据的异常不允许逃出槽函数——PyQt5 会因槽内未捕获异常直接
+        abort 进程（整个程序闪退），这里降级为错误弹窗并复位编辑器引用。
+        """
         if self._editor is None:
-            self._editor = ElementEditorDialog(self)
-        if new_info is not None:
-            self._editor.load_new(new_info)
-        elif item is not None:
-            self._editor.load_saved(item)
+            try:
+                self._editor = ElementEditorDialog(self)
+            except Exception as exc:  # noqa: BLE001
+                self._editor = None
+                QMessageBox.critical(self, "编辑窗口打开失败", f"初始化失败：{exc}")
+                return
+        try:
+            if new_info is not None:
+                self._editor.load_new(new_info)
+            elif item is not None:
+                self._editor.load_saved(item)
+        except Exception as exc:  # noqa: BLE001
+            try:
+                self._editor.close()
+            except Exception:
+                pass
+            self._editor = None
+            QMessageBox.critical(
+                self, "编辑窗口打开失败",
+                f"{exc}\n\n已丢弃本次装载内容；如反复出现，请记录操作步骤反馈排查。")
+            return
         self._editor.show()
         self._editor.raise_()
         self._editor.activateWindow()
