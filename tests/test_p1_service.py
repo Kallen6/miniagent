@@ -174,9 +174,13 @@ class ToolVisibilityTest(unittest.TestCase):
         orig_run_agent = async_api.run_agent
         try:
             async_api.run_agent = fake_run_agent
+            # CI 无 agent/.env：补齐 API_KEY/DS_URL 让 create_llm() 能离线构造
+            # （run_agent 已被替换为 fake，不会发起真实网络请求）
             with mock.patch.object(async_api.store, "set_status"), \
                  mock.patch.object(async_api.store, "append_step"), \
-                 mock.patch.object(async_api.store, "cleanup"):
+                 mock.patch.object(async_api.store, "cleanup"), \
+                 mock.patch.dict(os.environ, {"API_KEY": "sk-test-visibility",
+                                              "DS_URL": "https://example.invalid"}):
                 event = threading.Event()
                 asyncio.run(async_api._execute(
                     "test-task-visibility",
