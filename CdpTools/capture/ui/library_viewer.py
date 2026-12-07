@@ -29,6 +29,7 @@ class LibraryViewerDialog(QDialog):
         v.addWidget(self.lbl_file)
 
         self.tree = QTreeWidget()
+        self.tree.setAlternatingRowColors(True)
         self.tree.setHeaderLabels(["分组 / 元素", "标签", "xpath", "页面"])
         self.tree.setColumnWidth(0, 240)
         self.tree.setColumnWidth(1, 60)

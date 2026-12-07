@@ -41,10 +41,12 @@ import os
 import sys
 import traceback
 
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication
 
 from .config import writable_dir
 from .ui.main_window import CaptureWindow
+from .ui.theme import build_qss
 
 
 def _install_crash_log() -> None:
@@ -68,9 +70,21 @@ def _install_crash_log() -> None:
     sys.excepthook = hook
 
 
+def _apply_theme(app: QApplication) -> None:
+    """Fusion 风格 + 全局 QSS：外观统一由 ui/theme.py 定义（样式单一定义点）。"""
+    app.setStyle("Fusion")
+    app.setStyleSheet(build_qss())
+
+
 def main() -> int:
     _install_crash_log()
+    # High-DPI：必须在 QApplication 创建之前设置属性；CAPTURE_NO_HIDPI=1 可回退
+    # （混合 DPI 多屏偶发缩放异常时使用）
+    if os.getenv("CAPTURE_NO_HIDPI", "") != "1":
+        QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+        QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
+    _apply_theme(app)
     win = CaptureWindow()
     win.show()
     return app.exec_()

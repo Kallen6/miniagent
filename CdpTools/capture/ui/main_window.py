@@ -23,6 +23,7 @@ from .element_editor import ElementEditorDialog
 from .launch_dialog import ChromeLaunchDialog
 from .library_viewer import LibraryViewerDialog
 from .shot_pick import ShotPickDialog
+from .theme import repolish
 
 
 class CaptureWindow(QMainWindow):
@@ -140,6 +141,7 @@ class CaptureWindow(QMainWindow):
         self.btn_new_group.clicked.connect(self.on_new_group)
         trow.addWidget(self.btn_new_group)
         self.btn_del_group = QPushButton("删除分组")
+        self.btn_del_group.setObjectName("btn_danger")
         self.btn_del_group.setToolTip("把选中分组连同组内元素一起从文件删除（会确认）")
         self.btn_del_group.clicked.connect(self.on_delete_group)
         trow.addWidget(self.btn_del_group)
@@ -148,6 +150,7 @@ class CaptureWindow(QMainWindow):
         self.btn_rename_ele.clicked.connect(self.on_rename_element)
         trow.addWidget(self.btn_rename_ele)
         self.btn_del_ele = QPushButton("删除元素")
+        self.btn_del_ele.setObjectName("btn_danger")
         self.btn_del_ele.setToolTip("删除选中的元素（会确认，直接写回文件）")
         self.btn_del_ele.clicked.connect(self.on_delete_element)
         trow.addWidget(self.btn_del_ele)
@@ -158,13 +161,16 @@ class CaptureWindow(QMainWindow):
         v.addLayout(trow)
 
         self.tree_lib = QTreeWidget()
+        self.tree_lib.setAlternatingRowColors(True)
         self.tree_lib.setHeaderLabels(["分组 / 元素", "标签", "页面"])
         self.tree_lib.setColumnWidth(0, 200)
         self.tree_lib.setColumnWidth(1, 54)
         self.tree_lib.currentItemChanged.connect(self.on_explorer_selected)
         self.tree_lib.itemDoubleClicked.connect(self.on_explorer_double_clicked)
         v.addWidget(self.tree_lib, 1)
-        v.addWidget(QLabel("单击元素 → 右侧看勾选情况；双击 → 在编辑窗口打开"))
+        tip = QLabel("单击元素 → 右侧看勾选情况；双击 → 在编辑窗口打开")
+        tip.setObjectName("lbl_hint")
+        v.addWidget(tip)
         return panel
 
     def _build_detail_panel(self) -> QWidget:
@@ -177,6 +183,7 @@ class CaptureWindow(QMainWindow):
         v.addWidget(self.lbl_detail)
 
         self.tree_detail = QTreeWidget()
+        self.tree_detail.setAlternatingRowColors(True)
         self.tree_detail.setHeaderLabels(["层级 / 启用规则", "方式", "值"])
         self.tree_detail.setColumnWidth(0, 220)
         self.tree_detail.setColumnWidth(1, 80)
@@ -345,11 +352,17 @@ class CaptureWindow(QMainWindow):
         self.btn_pick.setEnabled(enabled)
         self.btn_shot.setEnabled(enabled)
 
+    def _set_pick_active(self, active: bool) -> None:
+        """拾取中视觉态：按钮橙底“停止拾取”，空闲恢复常规外观。"""
+        self.btn_pick.setProperty("active", "true" if active else "false")
+        repolish(self.btn_pick)
+
     # ---------------- 拾取 ----------------
     def _on_cdp_closed(self, msg: str = "") -> None:
         """连接已断开：退出拾取状态并提示重连，而不是让界面卡在"停止拾取"上。"""
         self.timer.stop()
         self.btn_pick.setText("开始拾取")
+        self._set_pick_active(False)
         self._set_pick_enabled(False)
         self.statusBar().showMessage(msg or "浏览器连接已断开，请刷新页面列表后重新连接")
 
@@ -358,6 +371,7 @@ class CaptureWindow(QMainWindow):
             self.timer.stop()
             self.cdp.stop_pick()                 # 断线时静默，不再抛异常
             self.btn_pick.setText("开始拾取")
+            self._set_pick_active(False)
             if not self.cdp.alive():
                 self._on_cdp_closed()
                 return
@@ -386,6 +400,7 @@ class CaptureWindow(QMainWindow):
         self._unbusy()
         self.timer.start()
         self.btn_pick.setText("停止拾取")
+        self._set_pick_active(True)
         self.statusBar().showMessage("请在浏览器中点击目标元素（ESC 取消）")
 
     def on_poll(self) -> None:
@@ -395,6 +410,7 @@ class CaptureWindow(QMainWindow):
                 return
             self.timer.stop()
             self.btn_pick.setText("开始拾取")
+            self._set_pick_active(False)
             if node == PICK_CLOSED:
                 self._on_cdp_closed("浏览器连接已断开（页面被关闭？），拾取已停止")
                 return

@@ -7,7 +7,6 @@ from PyQt5.QtWidgets import (
     QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget,
 )
-from PyQt5.QtGui import QFont
 
 from ..config import default_profile_dir, find_browser, load_launch_config, save_launch_config
 
@@ -49,9 +48,7 @@ class ChromeLaunchDialog(QDialog):
 
         self.lbl_cmd = QLineEdit()
         self.lbl_cmd.setReadOnly(True)
-        font = QFont("Consolas")
-        font.setPointSize(8)
-        self.lbl_cmd.setFont(font)
+        self.lbl_cmd.setObjectName("mono")
         form.addRow("将执行命令", self.lbl_cmd)
 
         hint = QLabel(

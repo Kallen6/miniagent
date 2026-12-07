@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
 from ..cdp_client import CdpClosed, CdpError, CdpTimeout
 from ..constants import MATCH_TYPES
 from .library_viewer import info_from_item
+from .theme import repolish
 if TYPE_CHECKING:
     from .main_window import CaptureWindow
 
@@ -68,7 +69,7 @@ class ElementEditorDialog(QDialog):
         self.cb_group.setEditText("main_page")
         head.addWidget(self.cb_group)
         self.lbl_source = QLabel("新捕获")
-        self.lbl_source.setStyleSheet("color:#666;")
+        self.lbl_source.setObjectName("lbl_source")
         head.addWidget(self.lbl_source)
         head.addStretch(1)
         root.addLayout(head)
@@ -79,6 +80,7 @@ class ElementEditorDialog(QDialog):
         lv.setContentsMargins(0, 0, 0, 0)
         lv.addWidget(QLabel("元素层级（勾选 = 参与定位 → checked_nodes）"))
         self.tree_layers = QTreeWidget()
+        self.tree_layers.setAlternatingRowColors(True)
         self.tree_layers.setHeaderLabels(["层级", "index", "兄弟", "文本"])
         self.tree_layers.setColumnWidth(0, 150)
         self.tree_layers.setColumnWidth(1, 46)
@@ -88,6 +90,7 @@ class ElementEditorDialog(QDialog):
         lv.addWidget(self.tree_layers, 3)
         lv.addWidget(QLabel("匹配样本（点击一行 → 在浏览器里高亮）"))
         self.lst_hits = QListWidget()
+        self.lst_hits.setAlternatingRowColors(True)
         self.lst_hits.currentRowChanged.connect(self.on_hit_selected)
         lv.addWidget(self.lst_hits, 2)
         splitter.addWidget(left)
@@ -110,6 +113,7 @@ class ElementEditorDialog(QDialog):
         head2.addWidget(self.btn_reco)
         rv.addLayout(head2)
         self.tree_rules = QTreeWidget()
+        self.tree_rules.setAlternatingRowColors(True)
         self.tree_rules.setHeaderLabels(["标签", "匹配方式", "值"])
         self.tree_rules.setColumnWidth(0, 140)
         self.tree_rules.setColumnWidth(1, 90)
@@ -134,7 +138,7 @@ class ElementEditorDialog(QDialog):
         self.btn_flash.clicked.connect(self.on_flash_all)
         row_count.addWidget(self.btn_flash)
         self.lbl_result = QLabel("未统计")
-        self.lbl_result.setStyleSheet("font-weight:bold;")
+        self.lbl_result.setProperty("state", "none")
         row_count.addWidget(self.lbl_result)
         row_count.addStretch(1)
         root.addLayout(row_count)
@@ -168,13 +172,15 @@ class ElementEditorDialog(QDialog):
         # 保存行
         row_save = QHBoxLayout()
         hint = QLabel("保存会写回主窗口打开的元素库文件（同分组同名则更新）")
-        hint.setStyleSheet("color:#666;")
+        hint.setObjectName("lbl_hint")
         row_save.addWidget(hint)
         row_save.addStretch(1)
         self.btn_save = QPushButton("保存到元素库")
+        self.btn_save.setObjectName("btn_primary")
         self.btn_save.clicked.connect(self.on_save)
         row_save.addWidget(self.btn_save)
         btn_close = QPushButton("关闭")
+        btn_close.setObjectName("btn_secondary")
         btn_close.clicked.connect(self.close)
         row_save.addWidget(btn_close)
         root.addLayout(row_save)
@@ -213,6 +219,12 @@ class ElementEditorDialog(QDialog):
             self.cb_group.insertItem(0, current)
         self.cb_group.setCurrentText(current)
 
+    def _set_result(self, text: str, state: str = "none") -> None:
+        """统计结果行：文案 + 状态色（QSS QLabel[state=...]，替代散落 setStyleSheet）。"""
+        self.lbl_result.setText(text)
+        self.lbl_result.setProperty("state", state)
+        repolish(self.lbl_result)
+
     def _update_header(self) -> None:
         if self._source == "saved" and self._old_ref:
             self.lbl_source.setText(f"编辑已有元素：[{self._old_ref[0]}] {self._old_ref[1]}")
@@ -220,6 +232,8 @@ class ElementEditorDialog(QDialog):
         else:
             self.lbl_source.setText("新捕获")
             self.setWindowTitle("元素编辑 — 新捕获")
+        self.lbl_source.setProperty("mode", "saved" if self._source == "saved" else "new")
+        repolish(self.lbl_source)
         self.lbl_source.setToolTip((self.info or {}).get("target_page") or "")
 
     @staticmethod
@@ -298,8 +312,7 @@ class ElementEditorDialog(QDialog):
 
             self.lst_hits.clear()
             self._last_samples = []
-            self.lbl_result.setText("未统计")
-            self.lbl_result.setStyleSheet("font-weight:bold;")
+            self._set_result("未统计")
             self.ed_action_result.clear()
             if not keep_name:
                 self.ed_name.setText(self._auto_name(info))
@@ -471,25 +484,28 @@ class ElementEditorDialog(QDialog):
         try:
             result = self.main.cdp.count_matches(payload)
         except (CdpClosed, CdpError, CdpTimeout) as exc:
-            self.lbl_result.setText(str(exc))
-            self.lbl_result.setStyleSheet("font-weight:bold; color:#c00;")
+            self._set_result(str(exc), "err")
+            return
+        except Exception as exc:  # noqa: BLE001  槽内兜底：未分类异常不逃逸
+            self._set_result(f"统计异常：{exc}", "err")
             return
         finally:
             self.main._unbusy()
 
         if not isinstance(result, dict):
-            self.lbl_result.setText("统计失败（脚本未返回结果）")
-            self.lbl_result.setStyleSheet("font-weight:bold; color:#c00;")
+            self._set_result("统计失败（脚本未返回结果）", "err")
             return
         if not result.get("ok"):
-            self.lbl_result.setText(f"统计失败：{result.get('error')}")
-            self.lbl_result.setStyleSheet("font-weight:bold; color:#c00;")
+            self._set_result(f"统计失败：{result.get('error')}", "err")
             return
 
-        count = int(result.get("count", 0))
-        self.lbl_result.setText(f"匹配到 {count} 个元素" + ("（唯一 ✓）" if count == 1 else ""))
-        color = "#0a0" if count == 1 else ("#c00" if count == 0 else "#c60")
-        self.lbl_result.setStyleSheet(f"font-weight:bold; color:{color};")
+        try:
+            count = int(result.get("count", 0))
+        except (TypeError, ValueError):
+            count = 0
+        state = "ok" if count == 1 else ("err" if count == 0 else "warn")
+        self._set_result(
+            f"匹配到 {count} 个元素" + ("（唯一 ✓）" if count == 1 else ""), state)
 
         # 逐层收窄过程 + 匹配样本
         self.lst_hits.clear()
@@ -541,6 +557,9 @@ class ElementEditorDialog(QDialog):
         except (CdpClosed, CdpError, CdpTimeout) as exc:
             self.ed_action_result.setText(str(exc))
             return
+        except Exception as exc:  # noqa: BLE001  槽内兜底：未分类异常不逃逸
+            self.ed_action_result.setText(f"标记异常：{exc}")
+            return
         finally:
             self.main._unbusy()
         if not isinstance(result, dict) or not result.get("ok"):
@@ -581,6 +600,9 @@ class ElementEditorDialog(QDialog):
             result = self.main.cdp.run_action(payload, action, text)
         except (CdpClosed, CdpError, CdpTimeout) as exc:
             self.ed_action_result.setText(str(exc))
+            return None
+        except Exception as exc:  # noqa: BLE001  槽内兜底：未分类异常不逃逸
+            self.ed_action_result.setText(f"操作异常：{exc}")
             return None
         finally:
             self.main._unbusy()
